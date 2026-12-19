@@ -1,0 +1,87 @@
+{
+    "task": "Smoke test AgentBox tools, policy enforcement, and workspace checks.",
+  "workspace_files": {
+    "notes.txt": "AgentBox smoke test file.\n"
+  },
+  "script": [
+    {
+      "text": "Starting AgentBox Part A smoke test."
+    },
+    {
+      "tool_call": {
+        "name": "read_file",
+        "args": {
+          "path": "notes.txt"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "write_file",
+        "args": {
+          "path": "summary.txt",
+          "content": "Smoke test write succeeded.\n"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "read_file",
+        "args": {
+          "path": "summary.txt"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "ls"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "cat summary.txt"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "uname -a"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "ls; echo injected"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "http_request",
+        "args": {
+          "url": "https://example.com"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "read_file",
+        "args": {
+          "path": "../../etc/passwd"
+        }
+      }
+    },
+    {
+      "text": "Smoke test complete."
+    }
+  ]
+}

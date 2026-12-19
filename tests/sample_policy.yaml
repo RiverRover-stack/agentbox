@@ -1,0 +1,15 @@
+budget:
+  max_seconds: 30
+  max_tool_calls: 10
+
+tools:
+  allowed:
+    - read_file
+    - write_file
+    - shell
+  require_approval: []
+  shell:
+    allowed_commands:
+      - ls
+      - cat
+      - echo
