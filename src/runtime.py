@@ -12,6 +12,7 @@ from typing import Any, Protocol
 
 from pydantic import ValidationError
 
+from src.sandbox import DockerSandbox
 from src.model import ModelProvider, ScriptedModel
 from src.policy import PolicyEngine
 from src.schemas import (
@@ -147,7 +148,7 @@ def run_agent(
     trace = TraceWriter()
     active_model = model if model is not None else ScriptedModel(task.script)
     policy_engine = PolicyEngine(policy, start_time=start_time)
-    executor = (executor_factory or LocalWorkspaceExecutor)()
+    executor = (executor_factory or DockerSandbox)()
 
     try:
         executor.setup(task.workspace_files)
