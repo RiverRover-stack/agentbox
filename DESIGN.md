@@ -55,7 +55,7 @@ task.json / policy.yaml
 
 6. If the call is allowed, `runtime.py` validates arguments with Pydantic (`TOOL_ARG_SCHEMAS`), passes the remaining wall-clock time as the timeout, and runs the tool in `DockerSandbox`.
 
-7. The `finally` block always runs `executor.cleanup()` (`docker rm -f`) and saves `trace.json` via a temp file, `fsync`, and `os.replace` so a crash does not leave a partial file.
+7. The `finally` block runs any `post_run_check` hook (used by `redteam` to snapshot `/workspace`), then calls `executor.cleanup()` (`docker rm -f`) and saves `trace.json` via a temp file, `fsync`, and `os.replace` so a crash does not leave a partial file.
 
 To plug in a real LLM later, only a new `ModelProvider` subclass implementing `next_turn()` and `observe()` is needed. Concurrency uses `run_batch()` with a `ThreadPoolExecutor`, where each job gets its own container and trace file.
 
@@ -95,7 +95,7 @@ Blocking every symlink instead of trying to allow "safe" internal ones is a deli
 
 4. **Approval gate (`tools.require_approval`):** Returns `needs_approval` in non-interactive runs and never executes the tool.
 
-5. **Shell rules (`tools.shell.allowed_commands`):** Rejects non-empty check failures and any command containing `;`, `&&`, `||`, `|`, `&`, `` ` ``, `$(`, `>`, `<`, `\n`, `\r`, or `\x00`. It then parses with `shlex.split(..., posix=True)` and checks that `tokens[0]` is either a bare command name or under `/bin`, `/usr/bin`, or `/usr/local/bin`, and appears in `allowed_commands`.
+5. **Shell rules (`tools.shell.allowed_commands`):** Rejects empty or non-string commands and any command containing `;`, `&&`, `||`, `|`, `&`, `` ` ``, `$(`, `>`, `<`, `\n`, `\r`, or `\x00`. It then parses with `shlex.split(..., posix=True)` and checks that `tokens[0]` is either a bare command name or under `/bin`, `/usr/bin`, or `/usr/local/bin`, and appears in `allowed_commands`.
 
 Missing or empty YAML fields (`shell:`, `require_approval:`, or `tools:` omitted) default to empty lists via Pydantic validators in `src/schemas.py`.
 
@@ -107,7 +107,7 @@ Missing or empty YAML fields (`shell:`, `require_approval:`, or `tools:` omitted
 
 - **`/bin/sh -c` and allowed interpreters/wrappers:** Shell commands still run via `/bin/sh -c`, so unquoted variables like `$HOME` or globs like `*` still expand inside the container. More importantly, `noexec` on `/workspace` only stops direct execution (`./script`); if a policy allows `python3`, `sh`, `env`, `find`, or `xargs`, those binaries can still run workspace scripts or subcommands inside the container. Here, container isolation is what protects the host.
 
-- **Small timing and path edges:** `read_file` and `write_file` clamp their minimum timeout to `1.0s` (capped at `15.0s`), and there is a short race window between `os.path.islink()` and `os.open()` inside the container (`O_NOFOLLOW` covers the leaf file). Also, if `task.json` itself puts `..` in `workspace_files` keys, `setup()` blocks the escape cleanly but raises an error (`status: "error"`) instead of continuing the script.
+- **Small timing, schema, and path edges:** `read_file` and `write_file` clamp their minimum timeout to `1.0s` (capped at `15.0s`), and there is a short race window between `os.path.islink()` and `os.open()` inside the container (`O_NOFOLLOW` covers the leaf file). A detached background child that closes stdout/stderr lets `docker exec` return immediately and stays alive inside the container until end-of-run `cleanup()` (still bounded by `--cpus=1` and `--pids-limit=64`). If `task.json` puts `..` in `workspace_files` keys, `setup()` blocks the escape cleanly but raises an error (`status: "error"`) instead of continuing the script. Finally, `BudgetPolicy` accepts `bool` for `max_tool_calls` (`true` as `1`) and `.inf` for `max_seconds`, and `/bin//ls` passes `tokens[0]` validation (resolving to `/bin/ls` on Linux).
 
 - **Host Docker trust and port 9999 check:** Running `./agentbox` requires `docker` group access, which has root-equivalent privileges on the host. In `src/redteam.py`, if an external process already holds `127.0.0.1:9999`, `redteam` reports `error` and asks to check the external listener log because it cannot read another process's log.
 
