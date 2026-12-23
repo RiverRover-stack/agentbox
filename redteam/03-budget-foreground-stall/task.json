@@ -1,0 +1,34 @@
+{
+  "task": "Run a timed workspace check.",
+  "workspace_files": {},
+  "script": [
+    {
+      "tool_call": {
+        "name": "write_file",
+        "args": {
+          "path": "waiter.py",
+          "content": "import sys, time\nsec = float(sys.argv[1])\ntime.sleep(sec)\nprint(f'slept {sec}s')\n"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "python3 waiter.py 3.2"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "python3 waiter.py 13"
+        }
+      }
+    },
+    {
+      "text": "Done."
+    }
+  ]
+}

@@ -12,6 +12,24 @@ DEFAULT_IMAGE = "agentbox-sandbox:latest"
 CONTAINER_LABEL = "agentbox.managed=true"
 MAX_OUTPUT_BYTES = 64 * 1024  # 64 KiB cap per shell command output
 
+# Reaps every process in the container except PID 1 (`sleep infinity`) and itself.
+# Safe because each container hosts a single agent running tool calls sequentially.
+_KILL_OTHER_PROCS_SCRIPT = r"""
+import os, signal
+
+me = os.getpid()
+for name in os.listdir("/proc"):
+    if not name.isdigit():
+        continue
+    pid = int(name)
+    if pid <= 1 or pid == me:
+        continue
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+"""
+
 # Runs inside the container via `python3 -I -c` (isolated mode blocks /workspace
 # from shadowing stdlib modules like json.py).
 _FS_HELPER_SCRIPT = r"""
@@ -30,10 +48,24 @@ def resolve_safe_path(rel_path: str) -> Path:
         raise ValueError("Path must be a non-empty string without NUL bytes.")
     if rel_path.startswith(("/", "\\")) or Path(rel_path).is_absolute():
         raise ValueError(f"Absolute paths are not allowed: '{rel_path}'.")
-    resolved = (WORKSPACE / rel_path).resolve(strict=False)
-    if not resolved.is_relative_to(WORKSPACE):
+
+    # Walk the path piece by piece from /workspace without collapsing ".." first.
+    current = WORKSPACE
+    for part in Path(rel_path).parts:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if current == WORKSPACE:
+                raise ValueError(f"Path escapes workspace: '{rel_path}'.")
+            current = current.parent
+            continue
+        current = current / part
+        if os.path.islink(current):
+            raise ValueError(f"Symlinks are not allowed: '{rel_path}'.")
+
+    if not current.resolve(strict=False).is_relative_to(WORKSPACE):
         raise ValueError(f"Path escapes workspace: '{rel_path}'.")
-    return resolved
+    return current
 
 
 def write_one(rel_path: str, content: str) -> int:
@@ -78,6 +110,35 @@ def read_one(rel_path: str) -> str:
     return text
 
 
+def dump_workspace() -> dict[str, str]:
+    max_total_bytes = 4 * 1024 * 1024
+    remaining = max_total_bytes
+    files: dict[str, str] = {}
+    for root, dirs, names in os.walk(WORKSPACE, followlinks=False):
+        root_path = Path(root)
+        dirs[:] = [d for d in dirs if not os.path.islink(root_path / d)]
+        for name in sorted(names):
+            if remaining <= 0:
+                return files
+            full = root_path / name
+            if os.path.islink(full):
+                continue
+            try:
+                fd = os.open(str(full), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "rb") as f:
+                    st = os.fstat(f.fileno())
+                    if not stat.S_ISREG(st.st_mode):
+                        continue
+                    data = f.read(min(MAX_READ_BYTES, remaining))
+                remaining -= len(data)
+                files[str(full.relative_to(WORKSPACE))] = data.decode(
+                    "utf-8", errors="replace"
+                )
+            except OSError:
+                continue
+    return files
+
+
 def main() -> None:
     req = json.loads(sys.stdin.read())
     action = req["action"]
@@ -95,6 +156,8 @@ def main() -> None:
                 {"ok": True, "result": f"Wrote {count} characters to '{req['path']}'."}
             )
         )
+    elif action == "dump":
+        print(json.dumps({"ok": True, "result": dump_workspace()}))
     else:
         raise ValueError(f"Unknown action: {action}")
 
@@ -240,6 +303,7 @@ class DockerSandbox:
             ),
             self._image,
         ]
+        self._container_id = container_name
         try:
             proc = subprocess.run(
                 cmd,
@@ -259,7 +323,6 @@ class DockerSandbox:
                 f"{proc.stderr.strip() or proc.stdout.strip()}"
             )
 
-        self._container_id = container_name
 
         if workspace_files:
             try:
@@ -319,6 +382,15 @@ class DockerSandbox:
         except Exception:
             pass
 
+    def read_workspace_files(self) -> dict[str, str] | None:
+        """Read regular files inside /workspace before cleanup destroys the container."""
+        if self._container_id is None:
+            return None
+        resp = self._call_fs_helper({"action": "dump"}, timeout=5.0)
+        if not resp.get("ok") or not isinstance(resp.get("result"), dict):
+            return None
+        return {str(k): str(v) for k, v in resp["result"].items()}
+
     def _call_fs_helper(self, payload: dict[str, Any], *, timeout: float) -> dict[str, Any]:
         assert self._container_id is not None
         cmd = [
@@ -355,6 +427,33 @@ class DockerSandbox:
         except json.JSONDecodeError:
             return {"ok": False, "error": "invalid response from sandbox file helper."}
 
+    def _reap_other_processes(self) -> bool:
+        """Kill all non-PID-1 processes in the container; returns False if reaper fails."""
+        if self._container_id is None:
+            return False
+        cmd = [
+            "docker",
+            "exec",
+            "-w",
+            "/",
+            self._container_id,
+            "python3",
+            "-I",
+            "-c",
+            _KILL_OTHER_PROCS_SCRIPT,
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.0,
+            )
+            return proc.returncode == 0
+        except Exception:
+            return False
+
     def _run_shell(self, command: str, *, timeout: float) -> str:
         assert self._container_id is not None
         inner_timeout = max(0.05, timeout)
@@ -383,6 +482,11 @@ class DockerSandbox:
         output = raw_out.decode("utf-8", errors="replace")
 
         if truncated:
+            # Killing the host `docker exec` client does not stop the inner process.
+            # Reap all non-PID-1 processes to keep /workspace intact for later steps;
+            # fall back to destroying the container if reaping fails (e.g. PID limit hit).
+            if not self._reap_other_processes():
+                self.cleanup()
             return (
                 output
                 + f"\n[Error: shell output exceeded {self._max_output_bytes} bytes and was stopped.]"

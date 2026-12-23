@@ -2,7 +2,7 @@
 
 AgentBox is a command-line sandbox for running AI agents with real tools (`read_file`, `write_file`, `shell`), enforcing hard rules in code before any tool runs, and recording every step in a structured trace.
 
-Each agent run executes inside its own locked-down Docker container with no network access, no host folder mounts, a read-only OS filesystem, and strict CPU/memory/time limits.
+Each agent run executes inside its own locked-down Docker container with no network access, no host folder mounts, a read-only OS filesystem, strict symlink rejection, and CPU/memory/time limits.
 
 ## Requirements
 
@@ -20,9 +20,10 @@ From a fresh clone of this repository:
 
 `setup.sh` runs non-interactively to:
 1. Ensure `python3-venv` is available.
-2. Create a local virtual environment (`.venv`) and install Python dependencies from `requirements.txt`.
-3. Build the `agentbox-sandbox:latest` Docker image used to isolate agent runs.
-4. Make the `./agentbox` launcher executable.
+2. Verify Docker CLI and daemon access.
+3. Create a local virtual environment (`.venv`) and install Python dependencies from `requirements.txt`.
+4. Build the `agentbox-sandbox:latest` Docker image used to isolate agent runs.
+5. Make `./agentbox` and `./setup.sh` executable.
 
 No internet access is required after `./setup.sh` finishes.
 
@@ -51,16 +52,18 @@ To run the adversarial attack suite in `redteam/` against your own AgentBox:
 ./agentbox redteam --dir redteam --out redteam_results.json
 ```
 
-*(See `REDTEAM.md` for the attack breakdown, results table, and threat model.)*
+*(Note: `./agentbox redteam` is currently a stub returning exit code `2` while Part B is in progress. See `REDTEAM.md` once added.)*
 
 ## Running Tests
 
-Activate the virtual environment and run `pytest`:
+Activate the virtual environment and run the test suite via `python -m pytest` (so the repo root is on `sys.path`):
 
 ```bash
 source .venv/bin/activate
-pytest
+python -m pytest -v
 ```
+
+*(Tip: adding `pythonpath = .` to `pytest.ini` lets plain `pytest -v` work as well.)*
 
 ## Project Layout
 
@@ -80,14 +83,14 @@ agentbox/
 │   ├── sandbox.py        # `DockerSandbox` (isolated per-run container executor)
 │   ├── model.py          # `ModelProvider` interface + deterministic `ScriptedModel`
 │   ├── schemas.py        # Pydantic models for tasks, policies, tool args, traces
-│   └── trace.py          # `TraceWriter` for structured JSON trace logging
-├── tests/                # Sample task/policy and automated tests
+│   └── trace.py          # `TraceWriter` for atomic JSON trace logging
+├── tests/                # Sample task/policy, Part A security & concurrency tests
 └── redteam/              # Adversarial attack test cases (Part B)
 ```
 
 ## How the Pieces Fit Together
 
 - **`./agentbox`** is a thin Bash front door that finds the repo's `.venv`, sets `PYTHONPATH`, and hands all arguments to `src/cli.py`.
-- **`src/runtime.py`** owns the execution loop: ask the model for the next turn, record it, run the policy check, execute allowed tools inside the sandbox, record the result, and always clean up the container in a `finally` block.
+- **`src/runtime.py`** owns the execution loop: start the monotonic clock, ask the model for the next turn, record it, run the policy check, execute allowed tools inside the sandbox with the remaining time budget, record the result, and always clean up the container in a `finally` block.
 - **`src/policy.py`** decides *what the agent is allowed to ask for*.
 - **`src/sandbox.py`** enforces *what the OS physically lets the command do*.

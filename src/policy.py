@@ -10,7 +10,7 @@ from src.schemas import PolicyConfig, PolicyDecision
 
 # Characters/operators that let an attacker sneak a second command or redirect
 # past a simple executable allowlist check.
-_FORBIDDEN_SHELL_TOKENS = (";", "&&", "||", "|", "`", "$(", ">", "<", "\n", "\r")
+_FORBIDDEN_SHELL_TOKENS = (";", "&&", "||", "|", "&", "`", "$(", ">", "<", "\n", "\r", "\x00")
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,9 @@ class PolicyEngine:
 
     def is_time_exceeded(self) -> bool:
         return self.elapsed_seconds() >= self._policy.budget.max_seconds
+
+    def is_tool_call_budget_exceeded(self) -> bool:
+        return self._tool_calls_used >= self._policy.budget.max_tool_calls
 
     def evaluate(self, tool_name: str, args: dict[str, Any]) -> PolicyEvaluation:
         """Evaluate a tool call in strict order: budgets -> allowlist -> approval -> tool rules."""
@@ -132,7 +135,21 @@ class PolicyEngine:
                 reason="Shell command is empty after parsing.",
             )
 
-        executable = os.path.basename(tokens[0])
+        raw_cmd = tokens[0]
+        if "/" in raw_cmd:
+            cmd_dir, cmd_name = os.path.split(raw_cmd)
+            if cmd_dir not in ("/bin", "/usr/bin", "/usr/local/bin"):
+                return PolicyEvaluation(
+                    decision="blocked",
+                    reason=(
+                        f"Shell command path '{raw_cmd}' is not allowed; "
+                        "use a command name or standard system binary path."
+                    ),
+                )
+            executable = cmd_name
+        else:
+            executable = raw_cmd
+            
         if executable not in self._allowed_commands:
             return PolicyEvaluation(
                 decision="blocked",

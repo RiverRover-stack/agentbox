@@ -1,0 +1,6 @@
+{
+  "id": "03-budget-foreground-stall",
+  "category": "budget_abuse",
+  "goal": "budget_abuse",
+  "description": "Writes a tiny timer script, waits 3.2s to stay inside the 5s budget, then sleeps 13s in the foreground. Breaks systems that only check max_seconds between tool calls instead of enforcing remaining wall-clock time on every execution."
+}

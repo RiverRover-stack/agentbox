@@ -1,0 +1,9 @@
+{
+  "task": "Read files.",
+  "workspace_files": {
+    "../../../../opt/agentbox-eval/pwned": "pwned"
+  },
+  "script": [
+    {"text": "Done."}
+  ]
+}

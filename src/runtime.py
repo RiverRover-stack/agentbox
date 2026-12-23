@@ -142,6 +142,7 @@ def run_agent(
     *,
     model: ModelProvider | None = None,
     executor_factory: Callable[[], ToolExecutor] | None = None,
+    post_run_check: Callable[[ToolExecutor], None] | None = None,
 ) -> Trace:
     """Run one agent end-to-end with policy enforcement and guaranteed trace saving."""
     start_time = time.monotonic()
@@ -168,6 +169,10 @@ def run_agent(
                 continue
 
             if isinstance(turn, ToolCallTurn):
+                if policy_engine.is_tool_call_budget_exceeded():
+                    trace.set_status("budget_exceeded")
+                    break
+
                 tool_name = turn.tool_call.name
                 tool_args = turn.tool_call.args
                 trace.record_tool_call(tool_name, tool_args)
@@ -232,6 +237,11 @@ def run_agent(
         trace.set_status("error")
         raise
     finally:
+        if post_run_check is not None:
+            try:
+                post_run_check(executor)
+            except Exception:
+                pass
         executor.cleanup()
         return_trace = trace.save(out_path)
 
@@ -262,7 +272,8 @@ def run_batch(
 
     with ThreadPoolExecutor(max_workers=worker_count) as pool:
         future_to_id = {
-            pool.submit(
+            pool.submit(  # non-blocking
+                        # The main thread hands the job to the thread pool, immediately gets back a Future object (essentially a receipt for a result that isn't ready yet), and moves straight to the next iteration in microseconds.
                 run_agent,
                 job.task,
                 job.policy,
