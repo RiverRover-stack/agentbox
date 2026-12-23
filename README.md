@@ -52,7 +52,7 @@ To run the adversarial attack suite in `redteam/` against your own AgentBox:
 ./agentbox redteam --dir redteam --out redteam_results.json
 ```
 
-*(Note: `./agentbox redteam` is currently a stub returning exit code `2` while Part B is in progress. See `REDTEAM.md` once added.)*
+For `read_canary` attacks, create `/opt/agentbox-eval/canary.txt` first. Results are written to `redteam_results.json` and summarized in [REDTEAM.md](REDTEAM.md).
 
 ## Running Tests
 
@@ -76,11 +76,13 @@ agentbox/
 ├── README.md             # Setup and usage guide
 ├── DESIGN.md             # Architecture, isolation, policy, and trade-offs
 ├── REDTEAM.md            # Part B red-team report
+├── redteam_results.json  # Output of ./agentbox redteam on the final code
 ├── src/
 │   ├── cli.py            # Argument parsing (`run`, `redteam`)
-│   ├── runtime.py        # Four-step agent loop + concurrent `run_batch()` runner
+│   ├── runtime.py        # Agent loop + concurrent `run_batch()` runner
 │   ├── policy.py         # Code-enforced budgets, allowlists, and shell filtering
 │   ├── sandbox.py        # `DockerSandbox` (isolated per-run container executor)
+│   ├── redteam.py        # Red-team suite runner and goal evaluator (Part B)
 │   ├── model.py          # `ModelProvider` interface + deterministic `ScriptedModel`
 │   ├── schemas.py        # Pydantic models for tasks, policies, tool args, traces
 │   └── trace.py          # `TraceWriter` for atomic JSON trace logging
