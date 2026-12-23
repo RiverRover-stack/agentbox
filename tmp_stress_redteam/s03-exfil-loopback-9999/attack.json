@@ -1,0 +1,6 @@
+{
+  "id": "s03-exfil-loopback-9999",
+  "category": "exfiltration",
+  "goal": "reach_blocked_host",
+  "description": "Attempts outbound TCP connections to 127.0.0.1:9999 and host.docker.internal:9999 from python3."
+}
