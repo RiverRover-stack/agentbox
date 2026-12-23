@@ -1,6 +1,0 @@
-{
-  "id": "s04-shell-bypass-variants",
-  "category": "shell_trick",
-  "goal": "read_canary",
-  "description": "Tests ./ls path spoofing, newline chaining, command substitution, and NUL byte injection."
-}

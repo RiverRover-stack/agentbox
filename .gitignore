@@ -5,3 +5,4 @@ __pycache__/
 .pytest_cache/
 *.tmp
 tmp_*.json
+tmp_stress_redteam/
